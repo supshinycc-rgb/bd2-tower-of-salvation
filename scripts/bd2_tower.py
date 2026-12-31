@@ -478,17 +478,17 @@ def count_party(bgr):
         bright_ratio = float(np.mean(hsv[:, :, 2] > 160))
         present = bright_ratio > 0.04
 
-        # Measure rightmost filled column along the thin white-to-green gradient HP bar.
-        # Filled pixels satisfy G >= 165 and G exceeds both R and B by >= 12 across the full
-        # 0%..100% gradient (including the pale mint-white left end at low HP), whereas empty
-        # bar pixels are dark gray (G < 80). Tight hp_half_h avoids adjacent cards' buff icons.
+        # Stage 1: Measure rightmost filled column along the thin white-to-green gradient HP bar
+        # (bit-for-bit original bright-green check for normal >=50% HP bars; tight hp_half_h avoids
+        # adjacent cards' buff icons).
         hy = int(round(NORM["hp_bar_ys"][idx] * gh))
         strip = bgr[max(0, hy - hp_half_h):min(gh, hy + hp_half_h + 1), max(0, hx1):min(gw, hx2)]
         B_ch = strip[:, :, 0].astype(np.int16)
         G_ch = strip[:, :, 1].astype(np.int16)
         R_ch = strip[:, :, 2].astype(np.int16)
+        need_rows = min(min_bar_rows, strip.shape[0])
         filled_mask = (G_ch >= 165) & ((G_ch - R_ch) >= 12) & ((G_ch - B_ch) >= 12)
-        col_g = filled_mask.sum(axis=0) >= min(min_bar_rows, strip.shape[0])
+        col_g = filled_mask.sum(axis=0) >= need_rows
         has_hp = bool(np.any(col_g))
         if has_hp:
             right = int(np.where(col_g)[0][-1]) + 1
@@ -499,6 +499,32 @@ def count_party(bgr):
         # Exact 'OUT' stamp check: dead units ALWAYS show crisp white 'OUT' text over the card;
         # [K.O] enemy damage previews simulate 0 HP WITHOUT stamping 'OUT'.
         is_out, out_score = match_slot_out(bgr, idx, tpl_out) if present else (False, 0.0)
+
+        # Stage 2 fallback ONLY when present, NOT OUT, and Stage 1 found 0 bright-green pixels:
+        # Handles <50% HP bars darkened by the red low-HP warning pulse (filled green dims to
+        # G=85..164 while empty right segment turns reddish R>G). Walks contiguously from x=0
+        # so stray background green on the right cannot inflate HP, and rejects >=92% dim-only
+        # full-width olive [K.O] flashes.
+        if present and (not is_out) and (not has_hp):
+            dim_mask = (G_ch >= 85) & ((G_ch - R_ch) >= 10) & ((G_ch - B_ch) >= 12)
+            col_dim = dim_mask.sum(axis=0) >= need_rows
+            if bool(np.any(col_dim[:max(3, int(round(bar_w * 0.05)))])):
+                gap = 0
+                max_gap = max(2, int(round(3.0 * gw / REF_W)))
+                last_x = -1
+                for ci, val in enumerate(col_dim):
+                    if val:
+                        last_x = ci
+                        gap = 0
+                    elif last_x >= 0:
+                        gap += 1
+                        if gap > max_gap:
+                            break
+                if last_x >= 0:
+                    cand_pct = int(round(min(100.0, (last_x + 1) * 100.0 / bar_w)))
+                    if cand_pct < 92:
+                        has_hp = True
+                        hp_pct = cand_pct
         if not present:
             is_alive = False
             ko_preview = False

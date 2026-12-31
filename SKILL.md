@@ -39,7 +39,11 @@ Use this skill to play and clear **BrownDust II (棕色尘埃2) — Tower of Sal
      1. Check `history` HP trajectory: if everyone entered the fatal turn with healthy HP (`>= 60%`) and died only on the last turn → try `retry prev --topdown` first, inspect enemy ranges, and reposition.
      2. If `history` shows **an earlier turn already chunked your team to low HP** (`< 40%`), OR **one `retry prev` attempt proves the fatal turn is unsaveable from that state** → switch immediately to `retry start --topdown` to fix the earlier formation/skills from Turn 1.
      3. Cap retries at 2–3 attempts per fight; if lossless clear is impossible, take the best low-loss line rather than looping forever on one floor.
-7. **Escalation**: If an operation repeatedly fails (e.g., placement/drag/click fails), inspect the game UI/files statically to correct the logic and patch the script; if still blocked, run `alert` (switches agent window to foreground + beeps) and report clearly to the user.
+7. **Mandatory Turn-Order Check on Battle #1 & After Roster/Position-Relic Changes**: Turn order persists across floors. You may defer fine grid repositioning on easy floors, **but you MUST explicitly evaluate and fix turn order (`swap_order`) BEFORE starting `fight`** at two checkpoints:
+   - On **Battle #1 (1F)** right after initial draft/Wild Card;
+   - Immediately after **any `replace` (changing deployed heroes)** or **acquiring a slot-dependent relic** (`先锋队长枪`, `必中标枪`, `大战士甲胄`, `守护药水`, `发光钥匙`, `战术教材2`).
+   - Standard order: Buffers & domains (`1–2`) → Vulnerability/Chain debuffers (`2–3`) → Main AoE carries (`4–5`) → SP-draining skills LAST (`5`), honoring slot-1/3/5 relic rules.
+8. **Escalation**: If an operation repeatedly fails (e.g., placement/drag/click fails), inspect the game UI/files statically to correct the logic and patch the script; if still blocked, run `alert` (switches agent window to foreground + beeps) and report clearly to the user.
 
 ## Automation Script Decision & CLI Reference
 
@@ -92,9 +96,12 @@ Set `SCRIPT` to the absolute path of [`scripts/bd2_tower.py`](./scripts/bd2_towe
    - **Full party (`alive == 5`)**: If `< 5`, check `更换` (`OUT` marks dead units) and deploy live bench units via `replace`.
    - **Turn order**: Buffers & domains FIRST (`1–2`) → Vulnerability/Chain debuffers (`2–3`) → Main AoE carries (`4–5`) → SP-draining skills (e.g., Michaela's `火力赞美`) LAST (`5`). Put your top carry in slot 5 if you hold `先锋队长枪` (or slot 1 tank if you hold `大战士甲胄`).
 2. **Easy/Mid battles (LV 1–5 normal, or over-geared)**: Run `fight` (stops automatically on death or shortage).
-3. **Hard battles (LV 6–10, Elites, Bosses, or after any `hero_died`)**:
+3. **Hard battles (LV 6–10, Elites, Bosses, after any `hero_died`, or healer/sustain stalemates)**:
    - Switch to `topdown`.
-   - Use `inspect_enemy <r,c>` on surviving/threatening enemies to see red danger tiles and `[K.O]`.
+   - **Plan offense & target priority, not just defense**: Use `inspect_enemy <r,c>` to read both lethal threats (`[K.O]`) AND support mechanics (**AoE healers, revivers, shielders**), and compare **actual damage previews** across targets (don't judge durability by max HP alone!).
+     - Against **healers/revivers + high-resistance attackers**, **separate tanking from DPS**: hold the attacker with a tank/summon while focusing carries and reallocated SP onto a low-resistance healer first to break the sustain loop, then kill the attacker.
+     - **Reallocate SP actively**: Don't treat Turn-1 auto-queued skills (`SP 0/20`) as fixed — cancel low-value skills (`set_skill <slot> 0`) to fund core burst, DEF/MRES shred, knockback, or summons.
+     - **Break stalemates early**: If 1–2 turns pass with enemies healing back to full / making no real HP progress, stop `fight` and switch to target-priority dismantling instead of drifting into Death Time.
    - Reposition fragile carries out of danger lanes (`drag_grid`), align AoE tiles to hit maximum targets, align tile-based buffs (like Refithea's cross/3×3 aura), and place tanks or **non-self-destructing summons** in the enemy's target lane (for Bunny Morpeah's summon(s) in slots `6+`, use `set_skill 6 0` / `set_skill 7 0` to cancel self-destruct when they must stay to tank).
    - Advance turn-by-turn with `step`.
 
