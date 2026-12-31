@@ -58,9 +58,9 @@ From left to right along the top-right bar (`fy ≈ 0.092`):
 - **Tile Buff Alignment**: Always check green buff preview tiles (e.g., Wedding Refithea's cross aura, Greed Star's 3×3 aura) — buffers standing alone in the front corner buff empty air!
 
 ### Summons as Meat Shields (e.g., Morpeah)
-- Summons appear in slot `6+` and can absorb lethal single-target or front-most enemy attacks so real heroes take 0 damage.
-- **Self-Destruct Trap**: Bunny Morpeah's summon (`兔女郎之魂`) **self-destructs and vanishes** when it casts its skill! If you need it to stay alive on the tile to tank the enemy's turn, run `set_skill 6 0` to switch the summon to its Basic Attack so it stays on the field.
-- Beach Vacation Morpeah's summons (`海滨度假`) summon two water clones that stay without self-destructing.
+- Summons appear in slots **`6+` (`6, 7, 8, 9` when multiple summons are active)** and can absorb lethal single-target or front-most enemy attacks so real heroes take 0 damage. `set_skill`, `inspect_unit`, and `swap_order` all support slots `1..9` while hero death counting stays strictly locked to real hero slots `1..5`.
+- **Self-Destruct Trap**: Bunny Morpeah's summon (`兔女郎之魂`) **self-destructs and vanishes** when it casts its skill! If you need it to stay alive on the tile to tank the enemy's turn, run `set_skill <6|7|...> 0` to switch the summon to its Basic Attack so it stays on the field. (`set_skill` automatically detects if the unit's drawer is already open so it will never accidentally toggle the drawer closed, and verifies the skill switch.)
+- Beach Vacation Morpeah's summons (`海滨度假`) summon two water clones (occupying slots `6` and `7`) that stay without self-destructing.
 
 ### In-Battle Swap to Reset CD (`EvilCastleRogueLikeBattleCharChange`)
 - On high difficulties (LV 6–10), you can spend SP in battle to swap a unit with the bench, or withdraw and re-deploy the same unit (4 SP total) to **cleanse Buffs/Debuffs and reset skill cooldowns (CD)** — useful for infinite-dodge or boss burst cycles.

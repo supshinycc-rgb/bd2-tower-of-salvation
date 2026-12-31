@@ -85,6 +85,10 @@ NORM = {
         (323 / REF_W, 526 / REF_H),
         (323 / REF_W, 643 / REF_H),
         (323 / REF_W, 760 / REF_H),
+        (323 / REF_W, 879 / REF_H),   # slot 6 (summon 1)
+        (323 / REF_W, 996 / REF_H),   # slot 7 (summon 2)
+        (323 / REF_W, 1113 / REF_H),  # slot 8 (summon 3)
+        (323 / REF_W, 1230 / REF_H),  # slot 9 (summon 4)
     ],
     "order_avatars": [
         (200 / REF_W, 291 / REF_H),
@@ -92,7 +96,10 @@ NORM = {
         (200 / REF_W, 526 / REF_H),
         (200 / REF_W, 643 / REF_H),
         (200 / REF_W, 760 / REF_H),
-        (200 / REF_W, 880 / REF_H),  # slot 6 (summons)
+        (200 / REF_W, 879 / REF_H),   # slot 6 (summon 1)
+        (200 / REF_W, 996 / REF_H),   # slot 7 (summon 2)
+        (200 / REF_W, 1113 / REF_H),  # slot 8 (summon 3)
+        (200 / REF_W, 1230 / REF_H),  # slot 9 (summon 4)
     ],
     # Exact thin HP bar center Y for slots 1..5 (white-to-green gradient, x spans 123..289 on 2560x1600)
     "hp_bar_ys": [
@@ -462,7 +469,8 @@ def count_party(bgr):
     out_tpl_path = os.path.join(TPL_DIR, "slot_out.png")
     tpl_out = cv2.imread(out_tpl_path, cv2.IMREAD_GRAYSCALE) if os.path.exists(out_tpl_path) else None
 
-    for idx, (afx, afy) in enumerate(NORM["order_arrows"]):
+    # Strictly inspect hero slots 1..5 only (never count summons in slots 6..9 as heroes)
+    for idx, (afx, afy) in enumerate(NORM["order_arrows"][:5]):
         ax, ay = int(afx * gw), int(afy * gh)
         rx, ry = max(4, int(18 * gw / REF_W)), max(4, int(18 * gh / REF_H))
         patch = bgr[max(0, ay - ry):min(gh, ay + ry), max(0, ax - rx):min(gw, ax + rx)]
@@ -522,51 +530,146 @@ def count_party(bgr):
     return alive, slots, hp_pcts
 
 
+def is_unit_drawer_open(bgr, slot_idx):
+    """
+    Detect whether the left-panel skill drawer is ALREADY open for `slot_idx` (0-based, slots 0..8).
+    Requires BOTH:
+      1. The ally skill drawer boxes (Basic Attack / Knockback at x=375..480) are visible
+         (rules out closed state AND enemy-inspection white brackets on targeted allies).
+      2. Crisp pure-white L-corner selection brackets surround `slot_idx`'s portrait card.
+    Prevents `set_skill` and `inspect_unit` from clicking an already-selected unit and toggling its drawer closed.
+    """
+    gh, gw = bgr.shape[:2]
+    d1 = bgr[int(250 * gh / REF_H):int(335 * gh / REF_H), int(375 * gw / REF_W):int(480 * gw / REF_W)]
+    d2 = bgr[int(375 * gh / REF_H):int(455 * gh / REF_H), int(375 * gw / REF_W):int(480 * gw / REF_W)]
+    w1 = float(np.mean(d1.min(axis=2) > 200)) if d1.size else 0.0
+    w2 = float(np.mean(d2.min(axis=2) > 200)) if d2.size else 0.0
+    drawer_open = (w1 >= 0.025) and (w2 >= 0.015)
+
+    cy = NORM["order_avatars"][slot_idx][1] * gh
+    lx1, lx2 = max(0, int(round(111 * gw / REF_W))), min(gw, int(round(123 * gw / REF_W)))
+    rx1, rx2 = max(0, int(round(288 * gw / REF_W))), min(gw, int(round(300 * gw / REF_W)))
+    ty1, ty2 = max(0, int(round(cy - 60 * gh / REF_H))), min(gh, int(round(cy - 40 * gh / REF_H)))
+    by1, by2 = max(0, int(round(cy + 42 * gh / REF_H))), min(gh, int(round(cy + 62 * gh / REF_H)))
+    corners = [
+        bgr[ty1:ty2, lx1:lx2],
+        bgr[by1:by2, lx1:lx2],
+        bgr[ty1:ty2, rx1:rx2],
+        bgr[by1:by2, rx1:rx2],
+    ]
+    w_fracs = [float(np.mean(p.min(axis=2) > 210)) if p.size else 0.0 for p in corners]
+    bracket_min = min(w_fracs)
+    is_open = bool(drawer_open and bracket_min >= 0.08)
+    return is_open, {"drawer_w": [round(w1, 3), round(w2, 3)], "bracket": round(bracket_min, 3)}
+
+
+def detect_selected_skill_slot(bgr):
+    """Identify which skill slot (0..4) is currently highlighted/selected inside an open ally skill drawer."""
+    gh, gw = bgr.shape[:2]
+    x1 = max(0, int(375 * gw / REF_W))
+    x2 = min(gw, int(605 * gw / REF_W))
+    pad = max(3, int(round(6.0 * gh / REF_H)))
+    sk_edges = []
+    for _, sfy in NORM["skill_slots"]:
+        sy_ref = sfy * REF_H
+        yt = int(round((sy_ref - 53.0) * gh / REF_H))
+        yb = int(round((sy_ref + 53.0) * gh / REF_H))
+        top_strip = bgr[max(0, yt - pad):min(gh, yt + pad + 1), x1:x2]
+        bot_strip = bgr[max(0, yb - pad):min(gh, yb + pad + 1), x1:x2]
+        tb = float(np.mean(top_strip.max(axis=0).mean(axis=1) > 175)) if top_strip.size else 0.0
+        bb = float(np.mean(bot_strip.max(axis=0).mean(axis=1) > 175)) if bot_strip.size else 0.0
+        sk_edges.append(round((tb + bb) / 2.0, 3))
+    best_val = max(sk_edges) if sk_edges else 0.0
+    best_idx = int(np.argmax(sk_edges)) if best_val >= 0.05 else -1
+    return best_idx, sk_edges
+
+
 def verify_grid_drag(before_bgr, after_bgr, r1, c1, r2, c2):
     """
     Verify whether drag_grid (r1,c1) -> (r2,c2) actually moved/swapped the unit.
+    Uses Sobel edge-structure NCC + chroma-only (S >= 50, excluding uniform gray floor)
+    occupancy shifts so it remains accurate even when:
+      - Dropping an unselected unit turns its sprite neon green.
+      - Giant/floating sprites (e.g., Octopus Mamonir, Bunny Spirit) overlap adjacent rows.
     Returns (verified, still_at_src, metrics):
-    - verified: True when src->dst cross color similarity beats src staying put AND dst changed.
-    - still_at_src: True only when strong evidence shows the unit never left src (safe to retry once
-      without risking double-swapping an already-completed swap).
+      - still_at_src is True ONLY when strong evidence shows an occupied unit never left src
+        (safe to retry once without double-swapping a completed swap or retrying an empty cell).
     """
     if (r1, c1) == (r2, c2):
         return True, False, {"same_cell": True}
     gh, gw = before_bgr.shape[:2]
-    half = max(10, int(round(46.0 * gw / REF_W)))
 
     def _tile(im, r, c):
         x = int(round(NORM["ally_cols"][c] * gw))
         y = int(round(NORM["ally_rows"][r] * gh))
-        return im[max(0, y - half):min(gh, y + half), max(0, x - half):min(gw, x + half)]
+        y1 = max(0, y - int(round(35.0 * gh / REF_H)))
+        y2 = min(gh, y + int(round(52.0 * gh / REF_H)))
+        x1 = max(0, x - int(round(44.0 * gw / REF_W)))
+        x2 = min(gw, x + int(round(44.0 * gw / REF_W)))
+        return im[y1:y2, x1:x2]
+
+    def _edge_map(p):
+        g = cv2.cvtColor(p, cv2.COLOR_BGR2GRAY).astype(np.float32)
+        gx = cv2.Sobel(g, cv2.CV_32F, 1, 0, ksize=3)
+        gy = cv2.Sobel(g, cv2.CV_32F, 0, 1, ksize=3)
+        return np.sqrt(gx * gx + gy * gy)
+
+    def _chroma_hist(p):
+        hsv = cv2.cvtColor(p, cv2.COLOR_BGR2HSV)
+        mask = (hsv[:, :, 1] >= 50).astype(np.uint8) * 255
+        cf = float(np.mean(mask > 0))
+        if np.count_nonzero(mask) < 10:
+            return None, cf
+        h = cv2.calcHist([hsv], [0, 1], mask, [18, 6], [0, 180, 50, 256])
+        cv2.normalize(h, h)
+        return h, cf
 
     def _cmp(p1, p2):
         if p1.size == 0 or p2.size == 0 or p1.shape != p2.shape:
-            return 0.0, 0.0
+            return 0.0, 0.0, 0.0, 0.0, 0.0
         g1 = cv2.cvtColor(p1, cv2.COLOR_BGR2GRAY).astype(np.float32)
         g2 = cv2.cvtColor(p2, cv2.COLOR_BGR2GRAY).astype(np.float32)
         gc = float(cv2.matchTemplate(g1, g2, cv2.TM_CCOEFF_NORMED)[0, 0])
-        h1 = cv2.calcHist([cv2.cvtColor(p1, cv2.COLOR_BGR2HSV)], [0, 1], None, [18, 8], [0, 180, 0, 256])
-        h2 = cv2.calcHist([cv2.cvtColor(p2, cv2.COLOR_BGR2HSV)], [0, 1], None, [18, 8], [0, 180, 0, 256])
-        cv2.normalize(h1, h1)
-        cv2.normalize(h2, h2)
-        hc = float(cv2.compareHist(h1, h2, cv2.HISTCMP_CORREL))
-        return gc, hc
+        e1, e2 = _edge_map(p1), _edge_map(p2)
+        ec = float(cv2.matchTemplate(e1, e2, cv2.TM_CCOEFF_NORMED)[0, 0])
+        h1, cf1 = _chroma_hist(p1)
+        h2, cf2 = _chroma_hist(p2)
+        hc = float(cv2.compareHist(h1, h2, cv2.HISTCMP_CORREL)) if (h1 is not None and h2 is not None) else 0.0
+        return gc, ec, hc, cf1, cf2
 
     ps1, ps2 = _tile(before_bgr, r1, c1), _tile(after_bgr, r1, c1)
     pd1, pd2 = _tile(before_bgr, r2, c2), _tile(after_bgr, r2, c2)
-    src_gc, src_hc = _cmp(ps1, ps2)
-    dst_gc, dst_hc = _cmp(pd1, pd2)
-    cross_gc, cross_hc = _cmp(ps1, pd2)
+    sgc, sec, shc, scf1, scf2 = _cmp(ps1, ps2)
+    dgc, dec, dhc, dcf1, dcf2 = _cmp(pd1, pd2)
+    _, _, xhc, _, _ = _cmp(ps1, pd2)
 
-    dst_changed = (dst_hc < 0.50) and (dst_gc < 0.75)
-    verified = bool(dst_changed and (cross_hc > src_hc + 0.12))
-    still_at_src = bool((not verified) and (src_hc >= 0.45) and (cross_hc < 0.40))
+    min_ec = min(sec, dec)
+    max_dcf = max(abs(scf2 - scf1), abs(dcf2 - dcf1))
+    move_ok = (min_ec <= 0.12) and (max_dcf >= 0.30)
+    both_occ = (scf1 >= 0.25) and (dcf1 >= 0.25) and (scf2 >= 0.25) and (dcf2 >= 0.25)
+    swap_ok = both_occ and (
+        (shc < 0.45 and dhc < 0.45 and xhc > shc + 0.15)
+        or (sec < 0.15 and dec < 0.15 and sgc < 0.35 and dgc < 0.35)
+    )
+    verified = bool(move_ok or swap_ok)
+    still_at_src = bool(
+        (not verified)
+        and (scf1 >= 0.15)
+        and (sgc >= 0.45)
+        and (sec >= 0.25)
+        and (abs(scf2 - scf1) < 0.20)
+        and (abs(dcf2 - dcf1) < 0.20)
+    )
     metrics = {
-        "src_hc": round(src_hc, 3),
-        "dst_hc": round(dst_hc, 3),
-        "dst_gc": round(dst_gc, 3),
-        "cross_hc": round(cross_hc, 3),
+        "sgc": round(sgc, 3),
+        "sec": round(sec, 3),
+        "shc": round(shc, 3),
+        "dgc": round(dgc, 3),
+        "dec": round(dec, 3),
+        "dhc": round(dhc, 3),
+        "xhc": round(xhc, 3),
+        "scf": [round(scf1, 2), round(scf2, 2)],
+        "dcf": [round(dcf1, 2), round(dcf2, 2)],
     }
     return verified, still_at_src, metrics
 
@@ -974,11 +1077,22 @@ def main():
         print(json.dumps({"ok": True, "enemy_cell": [r + 1, c + 1], "shot": SHOT_PATH}))
 
     elif cmd == "inspect_unit":
-        # Click left-panel unit card (slot 1..5) to view its top-left Chinese name & skills
+        # Click left-panel unit card (slot 1..9, 6+ = summons) to view top-left Chinese name & skills.
+        # Checks if drawer is already open for this slot so it NEVER toggles the drawer closed!
         oslot = int(sys.argv[2]) - 1
-        click_norm(*NORM["order_avatars"][oslot], rect, delay=0.35)
-        grab_game_bgr(rect, SHOT_PATH)
-        print(json.dumps({"ok": True, "slot": oslot + 1, "shot": SHOT_PATH}))
+        if not (0 <= oslot < len(NORM["order_avatars"])):
+            print(json.dumps({"ok": False, "reason": f"slot_out_of_range({oslot + 1})"}))
+            return
+        bgr = grab_game_bgr(rect)
+        already_open, info = is_unit_drawer_open(bgr, oslot)
+        if already_open:
+            grab_game_bgr(rect, SHOT_PATH)
+            print(json.dumps({"ok": True, "slot": oslot + 1, "already_open": True, "info": info, "shot": SHOT_PATH}))
+        else:
+            click_norm(*NORM["order_avatars"][oslot], rect, delay=0.35)
+            bgr2 = grab_game_bgr(rect, SHOT_PATH)
+            opened, info2 = is_unit_drawer_open(bgr2, oslot)
+            print(json.dumps({"ok": True, "slot": oslot + 1, "already_open": False, "opened": opened, "info": info2, "shot": SHOT_PATH}))
 
     elif cmd == "swap_order":
         a, b = int(sys.argv[2]) - 1, int(sys.argv[3]) - 1
@@ -1026,13 +1140,40 @@ def main():
         print(json.dumps({"ok": True, "state": st, "scores": sc, "shot": SHOT_PATH}, ensure_ascii=False))
 
     elif cmd == "set_skill":
-        # set_skill <order_slot 1..6> <skill_idx 0..4>
+        # set_skill <order_slot 1..9> <skill_idx 0..4>
+        # Checks whether slot's skill drawer is already open so it NEVER toggles it closed!
         oslot = int(sys.argv[2]) - 1
         sidx = int(sys.argv[3])
-        click_norm(*NORM["order_avatars"][oslot], rect, delay=0.25)
-        click_norm(*NORM["skill_slots"][sidx], rect, delay=0.3)
-        grab_game_bgr(rect, SHOT_PATH)
-        print(json.dumps({"ok": True, "slot": oslot + 1, "skill": sidx, "shot": SHOT_PATH}))
+        if not (0 <= oslot < len(NORM["order_avatars"])) or not (0 <= sidx < len(NORM["skill_slots"])):
+            print(json.dumps({"ok": False, "reason": f"arg_out_of_range(slot={oslot + 1}, skill={sidx})"}))
+            return
+        bgr = grab_game_bgr(rect)
+        was_open, _ = is_unit_drawer_open(bgr, oslot)
+        if not was_open:
+            click_norm(*NORM["order_avatars"][oslot], rect, delay=0.30)
+            bgr = grab_game_bgr(rect)
+            opened, _ = is_unit_drawer_open(bgr, oslot)
+            if not opened:
+                click_norm(*NORM["order_avatars"][oslot], rect, delay=0.35)
+        click_norm(*NORM["skill_slots"][sidx], rect, delay=0.32)
+        after = grab_game_bgr(rect, SHOT_PATH)
+        sel_idx, sk_scores = detect_selected_skill_slot(after)
+        verified = (sel_idx == sidx)
+        if (not verified) and is_unit_drawer_open(after, oslot)[0]:
+            click_norm(*NORM["skill_slots"][sidx], rect, delay=0.35)
+            after = grab_game_bgr(rect, SHOT_PATH)
+            sel_idx, sk_scores = detect_selected_skill_slot(after)
+            verified = (sel_idx == sidx)
+        print(json.dumps({
+            "ok": verified,
+            "verified": verified,
+            "slot": oslot + 1,
+            "skill": sidx,
+            "selected_skill": sel_idx,
+            "drawer_was_open": was_open,
+            "sk_scores": sk_scores,
+            "shot": SHOT_PATH,
+        }))
 
     elif cmd == "pick":
         idx = int(sys.argv[2]) - 1

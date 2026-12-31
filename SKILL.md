@@ -11,6 +11,8 @@ description: >-
 
 Use this skill to play and clear **BrownDust II (棕色尘埃2) — Tower of Salvation (救赎之塔)** across **LV 1 to LV 10** reliably with low token cost.
 
+> **Tooling note**: Once inside BrownDust II, execute ALL in-game actions directly via the bundled [`scripts/bd2_tower.py`](./scripts/bd2_tower.py) (including `click <x,y>` for custom popups) — **do NOT load or call `windows-mcp`** unless launching/managing windows outside the game.
+
 ## Hard Rules (Always Follow)
 
 1. **No memory reading / no game-file tampering**: Use only screen capture, OpenCV template/color matching, and standard mouse input. Read local game files only statically if troubleshooting UI/logic.
@@ -57,11 +59,11 @@ Set `SCRIPT` to the absolute path of [`scripts/bd2_tower.py`](./scripts/bd2_towe
 | Retry battle | `python $SCRIPT retry [prev\|start] [--topdown]` | Works from battle (`\|\|`) or `DEFEAT`; `prev` = previous turn, `start` = Turn 1 |
 | Top-down 3×4 grid view | `python $SCRIPT topdown` | Always switch to top-down before dragging units or inspecting enemies |
 | Inspect enemy range | `python $SCRIPT inspect_enemy <row,col>` | 1-indexed (`row 1..3`, `col 1..4`); reveals red danger tiles & `[K.O]` |
-| Inspect ally name/skills | `python $SCRIPT inspect_unit <slot 1..5>` | Clicks left unit card to display exact Chinese name at top-left & skill tiles (use when unsure who is alive/dead) |
-| Swap turn order | `python $SCRIPT swap_order <a 1..5> <b 1..5>` | Drags the `↑↓` arrow handle from slot `a` to slot `b` |
-| Move unit on 3×4 grid | `python $SCRIPT drag_grid <r1,c1> <r2,c2>` | 1-indexed ally grid (`col 1`=back, `col 4`=front); verifies move via tile diff & auto-retries once if unit stayed at source |
+| Inspect ally name/skills | `python $SCRIPT inspect_unit <slot 1..9>` | Opens left unit card (`6+` = summons) to display exact Chinese name & skill tiles; safe if already open (won't toggle closed) |
+| Swap turn order | `python $SCRIPT swap_order <a 1..9> <b 1..9>` | Drags the `↑↓` arrow handle from slot `a` to slot `b` (`6+` = summons) |
+| Move unit on 3×4 grid | `python $SCRIPT drag_grid <r1,c1> <r2,c2>` | 1-indexed ally grid (`col 1`=back, `col 4`=front); verifies move via edge/chroma check (immune to selection glow) & retries once only if unit stayed at source |
 | Deploy / replace unit | `python $SCRIPT replace <bench 1..8> <r,c>` | Opens `更换`, **clicks bench card then clicks grid cell**, closes `更换` |
-| Change unit skill | `python $SCRIPT set_skill <slot 1..6> <skill 0..4>` | `0`=basic, `1`=knockback, `2..4`=costumes; slot `6` controls summons |
+| Change unit skill | `python $SCRIPT set_skill <slot 1..9> <skill 0..4>` | `0`=basic, `1`=knockback, `2..4`=costumes; `6+` controls multiple summons; safe if drawer is already open, verifies target skill selection & saves `shot` |
 | Pick reward / reroll | `python $SCRIPT pick <1..4> [3\|4]` / `reroll` | Pass `3` as second arg when only 3 cards are shown |
 | Scroll shop (verify!) | `python $SCRIPT shop_scroll <down\|up> [ticks] [--drag]` | Only works in `SHOP`; scrolls without clicking & saves `shot` so you can verify exact card positions first |
 | Buy in shop (verify!) | `python $SCRIPT shop_buy <r,c> [...]` | Top-screen grid `r` in `0..1`, `c` in `0..3`; **read `shot` to confirm `购买成功` before leaving** |
@@ -93,7 +95,7 @@ Set `SCRIPT` to the absolute path of [`scripts/bd2_tower.py`](./scripts/bd2_towe
 3. **Hard battles (LV 6–10, Elites, Bosses, or after any `hero_died`)**:
    - Switch to `topdown`.
    - Use `inspect_enemy <r,c>` on surviving/threatening enemies to see red danger tiles and `[K.O]`.
-   - Reposition fragile carries out of danger lanes (`drag_grid`), align AoE tiles to hit maximum targets, align tile-based buffs (like Refithea's cross/3×3 aura), and place tanks or **non-self-destructing summons** in the enemy's target lane (for Bunny Morpeah's summon, use `set_skill 6 0` to cancel self-destruct when it must stay to tank).
+   - Reposition fragile carries out of danger lanes (`drag_grid`), align AoE tiles to hit maximum targets, align tile-based buffs (like Refithea's cross/3×3 aura), and place tanks or **non-self-destructing summons** in the enemy's target lane (for Bunny Morpeah's summon(s) in slots `6+`, use `set_skill 6 0` / `set_skill 7 0` to cancel self-destruct when they must stay to tank).
    - Advance turn-by-turn with `step`.
 
 ### 4. Rewards & Shops
