@@ -57,7 +57,7 @@ Set `SCRIPT` to the absolute path of [`scripts/bd2_tower.py`](./scripts/bd2_towe
 | Inspect state + screenshot | `python $SCRIPT state` | Auto-disables Auto Battle if ON; outputs `state`, `alive`, `hp_pcts`, `min_hp_pct`, `map_nodes`, `prep_badge`, `shot` |
 | Force Auto Battle OFF | `python $SCRIPT ensure_no_auto` | Matches `× 结束自动战斗 [ESC]` button & presses `ESC` to cancel |
 | Enter map room | `python $SCRIPT map_go [idx]` | `idx` is 0-based left-to-right among glowing nodes; waits until map exits |
-| Peek map / reset view | `python $SCRIPT map_peek <up\|down\|reset> [steps]` | Only in `MAP`; `up` drags higher floors into view, `reset` clicks `前往当前楼层` & refreshes `map_nodes` (**always `reset` before `map_go` after peeking**) |
+| Peek map / reset view | `python $SCRIPT map_peek <up\|down\|reset> [ticks]` | Only in `MAP`; `up` wheel-scrolls higher floors into view (default `4` ticks: keeps current floor visible at bottom while revealing 4 floors above), `reset` clicks `前往当前楼层` & refreshes `map_nodes` (**always `reset` before `map_go` after peeking**) |
 | Auto-clear safe fight | `python $SCRIPT fight [--stop-low-hp N]` | Logs per-turn `hp_pcts`; stops on `DEFEAT`, `party_shortage` (`<5`), or `hero_died`; optional `--stop-low-hp` pauses on low HP |
 | Continue after accepted death | `python $SCRIPT fight --allow-short` | Lets `<5` alive continue while **still stopping on any new death** (default for expendable loss / cleanup) |
 | Endgame sacrifice push | `python $SCRIPT fight --allow-short --ignore-death` | Disables death stops for **this battle only**; use ONLY when further deaths are expected & acceptable (e.g., 29F/30F boss trade) |

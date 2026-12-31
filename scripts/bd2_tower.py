@@ -1296,11 +1296,13 @@ def main():
         print(json.dumps({"ok": True, "all_nodes": nodes, "state": st2, "auto_battle_disabled": auto_dis, "scores": sc2, "shot": SHOT_PATH}, ensure_ascii=False))
 
     elif cmd == "map_peek":
-        # map_peek <up|down|reset> [steps] — inspect higher/lower floors or snap back via '前往当前楼层'
+        # map_peek <up|down|reset> [ticks] — wheel-scroll higher/lower floors (default 4 ticks,
+        # zero inertia, keeps current floor visible at bottom while revealing 4 floors above)
+        # or snap back via '前往当前楼层'
         action = sys.argv[2] if len(sys.argv) > 2 else "up"
-        steps = 1
+        ticks = 4
         if len(sys.argv) > 3 and not sys.argv[3].startswith("--"):
-            steps = max(1, min(3, int(sys.argv[3])))
+            ticks = max(1, min(12, int(sys.argv[3])))
         bgr = grab_game_bgr(rect)
         st, sc = detect_state(bgr)
         if st not in ("MAP", "MAP_SELECTED"):
@@ -1313,15 +1315,11 @@ def main():
         elapsed = 0.0
         frame_diff = 0.0
         if action == "up":
-            for _ in range(steps):
-                drag_norm(cx, 0.30, cx, 0.78, rect, duration=0.45, steps=20)
-                time.sleep(0.15)
-            _, settled, elapsed, frame_diff = wait_map_settled(rect, min_wait=0.20, max_wait=1.2, poll_interval=0.15)
+            wheel_scroll_norm(cx, 0.50, abs(ticks), rect, delay=0.25)
+            _, settled, elapsed, frame_diff = wait_map_settled(rect, min_wait=0.05, max_wait=0.8, poll_interval=0.12)
         elif action == "down":
-            for _ in range(steps):
-                drag_norm(cx, 0.78, cx, 0.30, rect, duration=0.45, steps=20)
-                time.sleep(0.15)
-            _, settled, elapsed, frame_diff = wait_map_settled(rect, min_wait=0.20, max_wait=1.2, poll_interval=0.15)
+            wheel_scroll_norm(cx, 0.50, -abs(ticks), rect, delay=0.25)
+            _, settled, elapsed, frame_diff = wait_map_settled(rect, min_wait=0.05, max_wait=0.8, poll_interval=0.12)
         elif action == "reset":
             before_nodes = sc.get("map_nodes", [])
             before_y = (sum(n[1] for n in before_nodes) / len(before_nodes)) if before_nodes else None
