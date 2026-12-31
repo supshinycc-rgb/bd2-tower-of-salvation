@@ -47,11 +47,14 @@ NORM = {
     "confirm": (2248 / REF_W, 1408 / REF_H),
     "reroll": (1950 / REF_W, 1408 / REF_H),
     "go_floor": (2258 / REF_W, 1416 / REF_H),
+    "map_reset": (317 / REF_W, 1414 / REF_H),
+    "map_drag_x": 1280 / REF_W,
     "topdown": (1897 / REF_W, 1379 / REF_H),
     "replace_btn": (166 / REF_W, 1379 / REF_H),
-    "prep_battle": (560 / REF_W, 1379 / REF_H),
+    "prep_battle": (565 / REF_W, 1387 / REF_H),
     "prep_reward": (312 / REF_W, 1408 / REF_H),
-    "prep_map": (1970 / REF_W, 1410 / REF_H),
+    "prep_shop": (361 / REF_W, 1421 / REF_H),
+    "prep_map": (1960 / REF_W, 1402 / REF_H),
     "back_btn": (230 / REF_W, 144 / REF_H),
     "popup_confirm": (1393 / REF_W, 896 / REF_H),
     "shop_buy_confirm": (1748 / REF_W, 1059 / REF_H),
@@ -737,6 +740,48 @@ def detect_map_prep_badge(bgr):
     return yellow > 0.08
 
 
+def _map_roi_gray(bgr):
+    gh, gw = bgr.shape[:2]
+    crop = bgr[int(200 * gh / REF_H):int(1300 * gh / REF_H), int(550 * gw / REF_W):int(1950 * gw / REF_W)]
+    return cv2.resize(cv2.cvtColor(crop, cv2.COLOR_BGR2GRAY), (160, 120), interpolation=cv2.INTER_AREA).astype(np.float32)
+
+
+def wait_map_settled(rect, min_wait=0.55, max_wait=2.5, poll_interval=0.15):
+    """
+    Wait until map scroll/DOTween camera animation has fully stopped.
+    Requires two consecutive low-diff frames (stationary map noise ~0.05 vs scrolling > 2.0)
+    and stable purple highlight node Y positions.
+    """
+    t0 = time.time()
+    if min_wait > 0:
+        time.sleep(min_wait)
+    prev_bgr = grab_game_bgr(rect)
+    prev_g = _map_roi_gray(prev_bgr)
+    prev_nodes = detect_map_highlights(prev_bgr)
+    stable = 0
+    settled = False
+    last_diff = 0.0
+    while (time.time() - t0) < max_wait:
+        time.sleep(poll_interval)
+        cur_bgr = grab_game_bgr(rect)
+        cur_g = _map_roi_gray(cur_bgr)
+        cur_nodes = detect_map_highlights(cur_bgr)
+        last_diff = float(np.mean(np.abs(cur_g - prev_g)))
+        nodes_stable = (len(cur_nodes) == len(prev_nodes)) and all(
+            abs(a[1] - b[1]) < 0.008 for a, b in zip(cur_nodes, prev_nodes)
+        )
+        if last_diff < 0.6 and nodes_stable:
+            stable += 1
+            if stable >= 2:
+                settled = True
+                prev_bgr = cur_bgr
+                break
+        else:
+            stable = 0
+        prev_bgr, prev_g, prev_nodes = cur_bgr, cur_g, cur_nodes
+    return prev_bgr, settled, round(time.time() - t0, 2), round(last_diff, 3)
+
+
 def detect_state(bgr):
     ok_vic, s_vic, _ = match_tpl(bgr, "victory", norm_roi=(0.68, 0.05, 0.86, 0.19), thresh=0.72)
     ok_leave, s_leave, _ = match_tpl(bgr, "leave", norm_roi=(0.82, 0.84, 0.97, 0.94), thresh=0.75)
@@ -1250,6 +1295,73 @@ def main():
         grab_game_bgr(rect, SHOT_PATH)
         print(json.dumps({"ok": True, "all_nodes": nodes, "state": st2, "auto_battle_disabled": auto_dis, "scores": sc2, "shot": SHOT_PATH}, ensure_ascii=False))
 
+    elif cmd == "map_peek":
+        # map_peek <up|down|reset> [steps] — inspect higher/lower floors or snap back via '前往当前楼层'
+        action = sys.argv[2] if len(sys.argv) > 2 else "up"
+        steps = 1
+        if len(sys.argv) > 3 and not sys.argv[3].startswith("--"):
+            steps = max(1, min(3, int(sys.argv[3])))
+        bgr = grab_game_bgr(rect)
+        st, sc = detect_state(bgr)
+        if st not in ("MAP", "MAP_SELECTED"):
+            grab_game_bgr(rect, SHOT_PATH)
+            print(json.dumps({"ok": False, "reason": f"not_in_map({st})", "state": st, "scores": sc, "shot": SHOT_PATH}, ensure_ascii=False))
+            return
+        cx = NORM["map_drag_x"]
+        attempts = 1
+        settled = True
+        elapsed = 0.0
+        frame_diff = 0.0
+        if action == "up":
+            for _ in range(steps):
+                drag_norm(cx, 0.30, cx, 0.78, rect, duration=0.45, steps=20)
+                time.sleep(0.15)
+            _, settled, elapsed, frame_diff = wait_map_settled(rect, min_wait=0.20, max_wait=1.2, poll_interval=0.15)
+        elif action == "down":
+            for _ in range(steps):
+                drag_norm(cx, 0.78, cx, 0.30, rect, duration=0.45, steps=20)
+                time.sleep(0.15)
+            _, settled, elapsed, frame_diff = wait_map_settled(rect, min_wait=0.20, max_wait=1.2, poll_interval=0.15)
+        elif action == "reset":
+            before_nodes = sc.get("map_nodes", [])
+            before_y = (sum(n[1] for n in before_nodes) / len(before_nodes)) if before_nodes else None
+            click_norm(*NORM["map_reset"], rect, delay=0.05)
+            bgr_s, settled, elapsed, frame_diff = wait_map_settled(rect, min_wait=0.55, max_wait=2.5, poll_interval=0.15)
+            after_nodes = detect_map_highlights(bgr_s)
+            after_y = (sum(n[1] for n in after_nodes) / len(after_nodes)) if after_nodes else None
+            # Retry once if nodes are still missing, or stayed unmoved near bottom edge (y > 0.72)
+            # (safe & idempotent even on 1F where current floor naturally sits near bottom)
+            need_retry = (len(after_nodes) == 0) or (
+                after_y is not None and after_y > 0.72 and before_y is not None and abs(after_y - before_y) < 0.02
+            )
+            if need_retry:
+                attempts = 2
+                click_norm(*NORM["map_reset"], rect, delay=0.05)
+                _, settled, elapsed2, frame_diff = wait_map_settled(rect, min_wait=0.55, max_wait=2.5, poll_interval=0.15)
+                elapsed = round(elapsed + elapsed2, 2)
+        else:
+            print(json.dumps({"ok": False, "reason": f"unknown_map_peek_action({action})"}, ensure_ascii=False))
+            return
+        bgr2 = grab_game_bgr(rect, SHOT_PATH)
+        st2, sc2 = detect_state(bgr2)
+        nodes2 = sc2.get("map_nodes", [])
+        ok = True if action != "reset" else (len(nodes2) > 0)
+        out = {
+            "ok": ok,
+            "action": action,
+            "attempts": attempts,
+            "settled": settled,
+            "elapsed_s": elapsed,
+            "frame_diff": frame_diff,
+            "state": st2,
+            "scores": sc2,
+            "note": "Run `map_peek reset` before `map_go` after scrolling so all current-floor glowing nodes stay centered." if action != "reset" else "Camera settled on current floor; map_nodes refreshed.",
+            "shot": SHOT_PATH,
+        }
+        if not ok:
+            out["reason"] = "map_reset_no_nodes"
+        print(json.dumps(out, ensure_ascii=False))
+
     elif cmd == "shop_scroll":
         # shop_scroll <down|up> [ticks] [--drag] — scrolls ONLY and saves shot; NEVER auto-clicks items
         bgr = grab_game_bgr(rect)
@@ -1295,22 +1407,61 @@ def main():
         print(json.dumps({"ok": True, "state": st, "scores": sc, "shot": SHOT_PATH}, ensure_ascii=False))
 
     elif cmd == "prep":
-        # prep open_reward | open_map | open_battle | tab <costume|relic|mix> | close
-        sub = sys.argv[2]
-        if sub == "open_reward":
+        # prep open | open_reward | open_shop | open_map | open_battle | tab <costume|relic|mix> | close
+        sub = sys.argv[2] if len(sys.argv) > 2 else "open"
+        opened_from = None
+        if sub == "open":
+            bgr0 = grab_game_bgr(rect)
+            st0, sc0 = detect_state(bgr0)
+            state_to_key = {
+                "REWARD": "prep_reward",
+                "SHOP": "prep_shop",
+                "MAP": "prep_map",
+                "MAP_SELECTED": "prep_map",
+                "BATTLE_READY": "prep_battle",
+            }
+            key = state_to_key.get(st0)
+            if not key:
+                grab_game_bgr(rect, SHOT_PATH)
+                print(json.dumps({
+                    "ok": False,
+                    "reason": f"prep_unavailable_in_state({st0})",
+                    "state": st0,
+                    "scores": sc0,
+                    "shot": SHOT_PATH,
+                }, ensure_ascii=False))
+                return
+            click_norm(*NORM[key], rect, delay=0.45)
+            opened_from = key
+        elif sub == "open_reward":
             click_norm(*NORM["prep_reward"], rect, delay=0.45)
+            opened_from = "prep_reward"
+        elif sub == "open_shop":
+            click_norm(*NORM["prep_shop"], rect, delay=0.45)
+            opened_from = "prep_shop"
         elif sub == "open_map":
             click_norm(*NORM["prep_map"], rect, delay=0.45)
+            opened_from = "prep_map"
         elif sub == "open_battle":
             click_norm(*NORM["prep_battle"], rect, delay=0.45)
+            opened_from = "prep_battle"
         elif sub == "tab":
-            tname = sys.argv[3]
+            tname = sys.argv[3] if len(sys.argv) > 3 else ""
+            if tname not in NORM["prep_tabs"]:
+                print(json.dumps({"ok": False, "reason": f"unknown_prep_tab({tname})"}, ensure_ascii=False))
+                return
             click_norm(*NORM["prep_tabs"][tname], rect, delay=0.35)
         elif sub == "close":
             click_norm(*NORM["back_btn"], rect, delay=0.45)
+        else:
+            print(json.dumps({"ok": False, "reason": f"unknown_prep_subcommand({sub})"}, ensure_ascii=False))
+            return
         bgr = grab_game_bgr(rect, SHOT_PATH)
         st, sc = detect_state(bgr)
-        print(json.dumps({"ok": True, "state": st, "scores": sc, "shot": SHOT_PATH}, ensure_ascii=False))
+        out = {"ok": True, "sub": sub, "state": st, "scores": sc, "shot": SHOT_PATH}
+        if opened_from:
+            out["opened_from"] = opened_from
+        print(json.dumps(out, ensure_ascii=False))
 
     elif cmd == "click":
         for tok in sys.argv[2:]:

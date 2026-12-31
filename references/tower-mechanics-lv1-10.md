@@ -45,6 +45,14 @@ Obsidian resets each season. Before launching LV 5+, spend Obsidian in the pre-r
 7. **Crystal Room (`EcrlrtCrystalRoom=7` / `CrystalBattle`)**:
    - Limited-turn DPS room (`BattleUI_RogueLike_CrystalTurn`) where total damage dealt to the crystal converts into bonus score (`EcrlsCrystalScore`). Focus purely on offensive buffs, vulnerability, and burst damage.
 
+### Multi-Floor Route Planning (Reading the Map Graph)
+- Tower maps form a connected multi-floor graph via stone staircases/bridges. Never choose a fork from the immediate glowing node alone — trace the reachable path **2–3 floors ahead** in the default view, and on major diverging forks (e.g., right after 10F/20F Bosses) use `map_peek up` to inspect 4–6 floors ahead (then always run `map_peek reset` to snap back via `前往当前楼层` before `map_go`).
+- Evaluate competing paths dynamically from four live signals:
+  1. **Current Silver vs. Shop Access**: Low silver makes back-to-back Shops low-value (prefer earning silver via Battles/Elites/Events first on a line that reaches a later Shop); high silver or approaching 10F/20F/30F Bosses makes Shop-connected paths high priority.
+  2. **Team HP, Live Bench & Combat Strength**: If bruised, short on live units, or barely clearing normal floors, avoid forced Elite/multi-battle gauntlets and take safer Shop (revival/upgrades), Relic Room (zero-risk power), or Event paths to recover.
+  3. **Snowball & Score Ceiling**: When 1-turn burst is comfortable, chain Battles/Elites (silver + relics + Elite score) into Shops/Relic rooms and grab Crystal rooms for bonus score.
+  4. **Path Lock-In**: Check which branches actually connect to future Relic rooms, Elites, or pre-Boss Shops — taking one ordinary room now is often worth it to unlock a much stronger 3-floor sequence ahead.
+
 ---
 
 ## 4. Relic System & Relic Mix (遗物与遗物合成 / `RLRelicMixTable`)
