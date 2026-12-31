@@ -57,7 +57,7 @@ From left to right along the top-right bar (`fy ≈ 0.092`):
 
 ### SP Rules & Skill Traps
 - **Pre-deduction Rule**: When queueing skills in preparation phase, the UI deducts SP upfront and does **not** credit mid-turn SP recovery skills (e.g., Refithea `贪婪之星` costs 3 SP and recovers 3 SP during combat, so you still need the 3 SP upfront before pressing `BATTLE`).
-- **Active SP Reallocation**: The game auto-queues skills on Turn 1 (often leaving `SP 0/20`). Do **NOT** treat default queued skills as fixed on hard fights — cancel low-value skills (`set_skill <slot> 0`) to free SP for core burst, DEF/MRES shred, knockback, or summons, and check `swap_order` to maximize combo scaling.
+- **Active SP Reallocation (Clear to Basic First)**: The game auto-queues skills on Turn 1 (often leaving `SP 0/20`). Directly clicking a higher-cost skill while other units hold pre-deducted SP fails with "SP 不足" (`set_skill` returns `verified: false`). When reallocating SP on hard fights, first switch low-priority (or all `1..5`) units to Basic Attack (`set_skill <slot> 0`) to release the full available SP pool, then assign skills in priority order (buffers → shred/debuffs → core burst → summons/knockback), and check `swap_order` to maximize combo scaling.
 - **SP-Draining Skills**: Skills that reduce ally SP (e.g., Michaela `签名女王 - 火力赞美` drains 6 SP) MUST act **last (slot 5)**, otherwise teammates queued after them lose SP and fail to cast.
 - **Tile Buff Alignment**: Always check green buff preview tiles (e.g., Wedding Refithea's cross aura, Greed Star's 3×3 aura) — buffers standing alone in the front corner buff empty air!
 
